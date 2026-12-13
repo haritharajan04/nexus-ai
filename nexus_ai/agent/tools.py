@@ -773,6 +773,17 @@ def _tool_propose_patch(ctx: ToolContext, args: ProposePatchArgs) -> dict[str, A
     if not diff_text.strip():
         return {"error": "Proposed patch produced an empty diff."}
 
+    if target.suffix == ".py":
+        try:
+            compile(args.new_content, f"sandbox_app/{rel}", "exec")
+        except SyntaxError as exc:
+            return {
+                "error": (
+                    f"Patch rejected without modifying sandbox_app/{rel}: invalid Python syntax at line "
+                    f"{exc.lineno}: {exc.msg}. Provide the complete syntactically valid file."
+                )
+            }
+
     target.write_text(args.new_content, encoding="utf-8")
     inv = repo.get_or_create_investigation(ctx.issue_id, db_path=ctx.db_path)
     repo.update_investigation(inv["id"], db_path=ctx.db_path, root_cause_hypothesis=args.hypothesis, status="root_cause_found")

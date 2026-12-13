@@ -711,3 +711,35 @@ def test_duplicate_escalation_task_and_open_conflict_task_blocked(isolated_env) 
     assert r_esc2["task_key"] == r_esc1["task_key"]
     tasks = repo.list_engineering_tasks(issue["id"], db_path=db_path)
     assert len(tasks) == 1
+
+
+def test_propose_patch_rejects_syntax_error_and_api_stays_import_safe(tmp_path: Path) -> None:
+    """Syntax errors in propose_sandbox_patch must not corrupt sandbox files or crash app import."""
+    from sandbox_app.seed_sandbox import SANDBOX_ROOT, reset_sandbox
+
+    db_path = tmp_path / "syntax_guard.db"
+    sb_db = tmp_path / "syntax_guard_sb.db"
+    seed_all(db_path)
+    seed_sandbox_db(sb_db)
+    reset_sandbox(restore_code=True)
+
+    target = SANDBOX_ROOT / "services" / "dashboard_service.py"
+    original = target.read_text(encoding="utf-8")
+    issue = repo.create_issue("Dashboard bug", "Fix dashboard", "usr-requester-01", db_path=db_path)
+    ctx = ToolContext(issue_id=issue["id"], db_path=db_path, sandbox_db_path=sb_db)
+
+    status, res = execute_tool(
+        "propose_sandbox_patch",
+        {
+            "branch_name": "fix/broken-syntax",
+            "file_path": "services/dashboard_service.py",
+            "new_content": "def get_collection_summary(:\n    return {}\n",
+            "hypothesis": "Broken syntax patch test",
+        },
+        ctx,
+    )
+    assert status == "success"
+    assert "Patch rejected" in res.get("error", "")
+    assert "invalid Python syntax" in res.get("error", "")
+    assert target.read_text(encoding="utf-8") == original
+    assert repo.list_patch_attempts(issue_id=issue["id"], db_path=db_path) == []
