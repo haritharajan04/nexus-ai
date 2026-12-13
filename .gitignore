@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets & local runtime DBs
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*secrets*.toml
+*.key
+*.pem
+data/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+sandbox_app/data/*.db
+sandbox_app/data/*.jsonl
+sandbox_app/.baseline/
+!.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,14 @@
+{
+  "regulation": "RBI / TRAI Collections Fair Practice Code",
+  "min_calling_hour_local": 8,
+  "max_calling_hour_local": 19,
+  "calling_window_display": "08:00 AM - 07:00 PM local customer time",
+  "enforce_calling_window": true,
+  "csv_mask_phone_numbers": true,
+  "csv_exclude_personal_email": true,
+  "late_fee_rate_pct": 5.0,
+  "grace_period_days": 5,
+  "vip_late_fee_cap": 250.0,
+  "policy_owner": "Compliance & Risk Committee",
+  "last_reviewed": "2026-11-01"
+}
