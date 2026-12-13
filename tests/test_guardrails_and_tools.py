@@ -743,3 +743,37 @@ def test_propose_patch_rejects_syntax_error_and_api_stays_import_safe(tmp_path: 
     assert "invalid Python syntax" in res.get("error", "")
     assert target.read_text(encoding="utf-8") == original
     assert repo.list_patch_attempts(issue_id=issue["id"], db_path=db_path) == []
+
+    # Truncated rewrite that drops helper functions or imports is also rejected cleanly
+    st_trunc, res_trunc = execute_tool(
+        "propose_sandbox_patch",
+        {
+            "branch_name": "fix/truncated",
+            "file_path": "services/dashboard_service.py",
+            "new_content": "def get_collection_summary(zone=None, rollup_date=None, db_path=None):\n    return {}\n",
+            "hypothesis": "Truncated rewrite test",
+        },
+        ctx,
+    )
+    assert st_trunc == "success"
+    assert "incomplete rewrite" in res_trunc.get("error", "")
+    assert target.read_text(encoding="utf-8") == original
+
+    # Valid patch returns targeted test path and default run_sandbox_pytest scopes to matching module tests
+    valid_patched = original.replace("status IN ('PAID', 'REFUNDED')", "status = 'PAID'")
+    st_ok, res_ok = execute_tool(
+        "propose_sandbox_patch",
+        {
+            "branch_name": "fix/dashboard-paid-only",
+            "file_path": "services/dashboard_service.py",
+            "new_content": valid_patched,
+            "hypothesis": "Only count PAID transactions in dashboard summary and rollups",
+        },
+        ctx,
+    )
+    assert st_ok == "success"
+    assert "sandbox_app/tests/test_dashboard_service.py" in res_ok["next_step"]
+    st_pt, res_pt = execute_tool("run_sandbox_pytest", {}, ctx)
+    assert st_pt == "success" and res_pt["passed"] is True
+    assert res_pt["test_path"] == "sandbox_app/tests/test_dashboard_service.py"
+    reset_sandbox(restore_code=True)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import difflib
 import json
 import os
@@ -776,11 +777,32 @@ def _tool_propose_patch(ctx: ToolContext, args: ProposePatchArgs) -> dict[str, A
     if target.suffix == ".py":
         try:
             compile(args.new_content, f"sandbox_app/{rel}", "exec")
+            old_tree = ast.parse(old_text)
+            new_tree = ast.parse(args.new_content)
         except SyntaxError as exc:
             return {
                 "error": (
                     f"Patch rejected without modifying sandbox_app/{rel}: invalid Python syntax at line "
                     f"{exc.lineno}: {exc.msg}. Provide the complete syntactically valid file."
+                )
+            }
+        old_funcs = {n.name for n in old_tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        new_funcs = {n.name for n in new_tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        missing_funcs = sorted(old_funcs - new_funcs)
+        if missing_funcs:
+            return {
+                "error": (
+                    f"Patch rejected without modifying sandbox_app/{rel}: incomplete rewrite dropped existing "
+                    f"function(s) {missing_funcs}. Provide the complete file preserving all imports, helpers, and functions."
+                )
+            }
+        old_has_imports = any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in old_tree.body)
+        new_has_imports = any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in new_tree.body)
+        if old_has_imports and not new_has_imports:
+            return {
+                "error": (
+                    f"Patch rejected without modifying sandbox_app/{rel}: incomplete rewrite removed module imports. "
+                    "Provide the complete file including all imports."
                 )
             }
 
@@ -798,20 +820,42 @@ def _tool_propose_patch(ctx: ToolContext, args: ProposePatchArgs) -> dict[str, A
         db_path=ctx.db_path,
     )
     repo.log_audit("sandbox_patch_proposed", actor_type="ai_agent", issue_id=ctx.issue_id, details={"patch_id": patch["id"], "branch": args.branch_name, "file": rel}, db_path=ctx.db_path)
+    matching_test = _matching_service_test_path(f"sandbox_app/{rel}") or "sandbox_app/tests"
     return {
         "patch_id": patch["id"],
         "attempt_number": patch["attempt_number"],
         "branch_name": args.branch_name,
         "file_path": patch["file_path"],
         "diff": diff_text,
-        "next_step": "Run run_sandbox_pytest to verify this patch before creating any PR.",
+        "next_step": f"Run run_sandbox_pytest(test_path='{matching_test}') to verify this patch before creating any PR.",
     }
 
 
+def _matching_service_test_path(file_path: str | None) -> str | None:
+    """Return matching sandbox_app/tests/test_<service>.py for a sandbox service patch, if it exists."""
+    if not file_path:
+        return None
+    norm = file_path.strip().replace("\\", "/")
+    if norm.startswith("sandbox_app/"):
+        norm = norm[len("sandbox_app/"):]
+    if norm.startswith("services/") and norm.endswith(".py"):
+        stem = Path(norm).stem
+        candidate = f"tests/test_{stem}.py"
+        if (SANDBOX_ROOT / candidate).exists():
+            return f"sandbox_app/{candidate}"
+    return None
+
+
 def _tool_run_sandbox_pytest(ctx: ToolContext, args: RunSandboxPytestArgs) -> dict[str, Any]:
-    raw_test = args.test_path.strip().replace("\\", "/")
+    raw_test = args.test_path.strip().replace("\\", "/").rstrip("/")
     if raw_test.startswith("sandbox_app/"):
         raw_test = raw_test[len("sandbox_app/"):]
+    if raw_test in ("", "tests"):
+        patches = repo.list_patch_attempts(issue_id=ctx.issue_id, db_path=ctx.db_path)
+        if patches:
+            scoped = _matching_service_test_path(patches[0].get("file_path"))
+            if scoped:
+                raw_test = scoped[len("sandbox_app/"):]
     resolved = resolve_sandbox_path(raw_test, allow_write=False, issue_id=ctx.issue_id, db_path=ctx.db_path)
     rel_from_root = resolved.relative_to(PROJECT_ROOT).as_posix()
 
