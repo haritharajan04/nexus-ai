@@ -776,4 +776,13 @@ def test_propose_patch_rejects_syntax_error_and_api_stays_import_safe(tmp_path: 
     st_pt, res_pt = execute_tool("run_sandbox_pytest", {}, ctx)
     assert st_pt == "success" and res_pt["passed"] is True
     assert res_pt["test_path"] == "sandbox_app/tests/test_dashboard_service.py"
+    assert res_pt["branch_name"] == "fix/dashboard-paid-only"
+
+    # Mock PR succeeds on the tested issue patch even if branch slug varies or summary/test_evidence omitted
+    st_pr, res_pr = execute_tool(
+        "create_mock_pr",
+        {"branch_name": "fix-dashboard-variant", "title": "Fix West Zone dashboard rollup"},
+        ctx,
+    )
+    assert st_pr == "success" and res_pr["pr_number"].startswith("PR-")
     reset_sandbox(restore_code=True)

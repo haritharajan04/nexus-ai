@@ -267,10 +267,10 @@ class RevertPatchArgs(BaseModel):
 
 
 class CreateMockPRArgs(BaseModel):
-    branch_name: str
+    branch_name: str = ""
     title: str
-    summary: str
-    test_evidence: str
+    summary: str = ""
+    test_evidence: str = ""
 
 
 class GenerateOrUpdatePRDArgs(BaseModel):
@@ -898,10 +898,12 @@ def _tool_run_sandbox_pytest(ctx: ToolContext, args: RunSandboxPytestArgs) -> di
         details={"test_path": rel_from_root, "exit_code": proc.returncode, "passed": passed},
         db_path=ctx.db_path,
     )
+    tested_branch = patches[0].get("branch_name") if patches else None
     return {
         "passed": passed,
         "exit_code": proc.returncode,
         "test_path": rel_from_root,
+        "branch_name": tested_branch,
         "output": combined_out,
     }
 
@@ -922,15 +924,22 @@ def _tool_revert_patch(ctx: ToolContext, args: RevertPatchArgs) -> dict[str, Any
 
 
 def _tool_create_mock_pr(ctx: ToolContext, args: CreateMockPRArgs) -> dict[str, Any]:
-    latest = repo.get_latest_patch_for_branch(ctx.issue_id, args.branch_name, db_path=ctx.db_path)
+    latest = (
+        repo.get_latest_patch_for_branch(ctx.issue_id, args.branch_name, db_path=ctx.db_path)
+        if args.branch_name.strip()
+        else None
+    )
     if not latest:
-        raise GuardrailViolationError(f"No patch attempt found on branch '{args.branch_name}'.")
+        all_patches = repo.list_patch_attempts(issue_id=ctx.issue_id, db_path=ctx.db_path)
+        latest = next((p for p in all_patches if p.get("pr_status") != "reverted"), None) or (all_patches[0] if all_patches else None)
+    if not latest:
+        raise GuardrailViolationError(f"No patch attempt found on issue '{ctx.issue_id}'.")
     if latest.get("test_passed") != 1:
         repo.log_audit(
             "guardrail_pr_blocked_failed_tests",
             actor_type="ai_agent",
             issue_id=ctx.issue_id,
-            details={"branch_name": args.branch_name, "patch_id": latest["id"]},
+            details={"branch_name": latest.get("branch_name") or args.branch_name, "patch_id": latest["id"]},
             db_path=ctx.db_path,
         )
         raise GuardrailViolationError(
@@ -939,6 +948,7 @@ def _tool_create_mock_pr(ctx: ToolContext, args: CreateMockPRArgs) -> dict[str, 
         )
 
     pr_num = f"PR-{uuid.uuid4().hex[:4].upper()}"
+    summary_text = args.summary.strip() or latest.get("hypothesis") or args.title
     repo.update_patch_attempt(
         latest["id"],
         db_path=ctx.db_path,
@@ -951,7 +961,7 @@ def _tool_create_mock_pr(ctx: ToolContext, args: CreateMockPRArgs) -> dict[str, 
         approval_type="merge_pr",
         target_id=latest["id"],
         required_role="engineer",
-        summary=f"[{pr_num}] {args.title} — {args.summary}",
+        summary=f"[{pr_num}] {args.title} — {summary_text}",
         db_path=ctx.db_path,
     )
     repo.update_issue_fields(ctx.issue_id, db_path=ctx.db_path, status="awaiting_approval")
