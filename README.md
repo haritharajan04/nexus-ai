@@ -2,7 +2,7 @@
 
 **Nexus AI** is a functional enterprise MVP built with **Python, Streamlit, Ollama (`qwen2.5:3b` local default) / OpenAI API (hosted cloud option), SQLite, and Pytest**. It guides ambiguous natural-language product and engineering requests from multi-turn contextual clarification through 5-way LLM classification, real backend investigation, sandbox code patching, real `pytest` execution, mock PR review gates, editable versioned PRDs, stakeholder conflict detection, engineering task tracking, knowledge retrieval, and full audit history.
 
-**Live Application URL:** `https://<your-app-name>.streamlit.app` *(placeholder — deploy via Streamlit Community Cloud following the steps below)*
+**Live Application URL:** https://nexus-ai-m22nsjkrbptm3h9fbc88px.streamlit.app/
 
 ---
 
